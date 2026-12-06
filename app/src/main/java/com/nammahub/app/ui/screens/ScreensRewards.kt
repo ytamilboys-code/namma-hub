@@ -61,7 +61,7 @@ import com.nammahub.app.ui.tr
 import kotlinx.coroutines.launch
 
 @Composable
-fun RewardsScreen(user: LocalUser, navigator: AppNavigator) {
+fun RewardsScreen(user: LocalUser, navigator: AppNavigator, adsConsent: String) {
     val language = LocalLanguage.current
     val context = LocalContext.current
     val graph = (context.applicationContext as NammaHubApp).graph
@@ -78,7 +78,7 @@ fun RewardsScreen(user: LocalUser, navigator: AppNavigator) {
     val checkedInToday = checkIns.firstOrNull()?.dayKey == today
     val streak = checkIns.firstOrNull()?.streak ?: 0
 
-    LaunchedEffect(Unit) { holder.load(context) }
+    LaunchedEffect(adsConsent) { holder.load(context, adsConsent == "allowed") }
     LaunchedEffect(wallet.balance, transactions.size) {
         adAvailable = graph.rewards.canWatchRewardedAd(user.id)
     }
@@ -206,13 +206,14 @@ fun RewardsScreen(user: LocalUser, navigator: AppNavigator) {
                                 } else {
                                     holder.show(
                                         activity = activity,
+                                        consentAllowed = adsConsent == "allowed",
                                         onReward = {
                                             scope.launch {
                                                 val earned = graph.rewards.adReward(user.id)
                                                 toast(if (earned > 0) adWonText else adLimitText)
                                             }
                                         },
-                                        onDismiss = { holder.load(context) },
+                                        onDismiss = { holder.load(context, adsConsent == "allowed") },
                                         onFailure = { toast(adFailText) }
                                     )
                                 }

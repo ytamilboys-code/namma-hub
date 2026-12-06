@@ -4,7 +4,6 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
-import com.google.android.gms.ads.MobileAds
 import com.nammahub.app.data.AppGraph
 import com.nammahub.app.data.db.AppDatabase
 import com.nammahub.app.data.prefs.SettingsStore
@@ -26,9 +25,6 @@ class NammaHubApp : Application() {
             settings = SettingsStore(this)
         )
         createNotificationChannels()
-        MobileAds.initialize(this) {
-            // Test ad units use Google's demo inventory; production ids stay empty in BuildConfig.
-        }
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             graph.seed.ensureSeeded()
             graph.tasks.rescheduleAll()

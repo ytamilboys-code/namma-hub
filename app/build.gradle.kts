@@ -15,33 +15,49 @@ android {
         applicationId = "com.nammahub.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        // CI supplies monotonically increasing values after querying Play tracks.
+        // Local builds retain these safe development defaults.
+        versionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 1
+        versionName = providers.gradleProperty("versionName").orNull ?: "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
 
-        // Google's official AdMob TEST ids. Production ids stay empty on purpose.
+        // Debug defaults are Google's official AdMob TEST ids. Release overrides only the
+        // configured app id and banner unit; release ad requests remain disabled until the
+        // owner completes the privacy URL, consent, and regional-serving release gates.
         manifestPlaceholders["admobAppId"] = "ca-app-pub-3940256099942544~3347511713"
-        buildConfigField("String", "AD_BANNER_ID", "\"ca-app-pub-3940256099942544/6300978111\"")
+        buildConfigField("String", "AD_BANNER_ID", "\"ca-app-pub-3940256099942544/9214589741\"")
         buildConfigField("String", "AD_INTERSTITIAL_ID", "\"ca-app-pub-3940256099942544/1033173712\"")
         buildConfigField("String", "AD_REWARDED_ID", "\"ca-app-pub-3940256099942544/5224354917\"")
         buildConfigField("String", "AD_APP_OPEN_ID", "\"ca-app-pub-3940256099942544/9257395921\"")
         buildConfigField("String", "PRODUCTION_AD_UNIT_ID", "\"\"")
         buildConfigField("String", "PRIVACY_POLICY_URL", "\"\"")
+        buildConfigField("boolean", "RELEASE_AD_CONSENT_READY", "false")
+        // AdMob geographic behavior must be confirmed in the account; the Android SDK request
+        // API does not provide a reliable India-only serving switch for publisher inventory.
+        buildConfigField("boolean", "RELEASE_ADS_INDIA_ONLY_CONFIRMED", "false")
     }
 
     val envStoreFile = System.getenv("NAMMA_HUB_STORE_FILE")
     val envStorePassword = System.getenv("NAMMA_HUB_STORE_PASSWORD")
     val envKeyAlias = System.getenv("NAMMA_HUB_KEY_ALIAS")
     val envKeyPassword = System.getenv("NAMMA_HUB_KEY_PASSWORD")
-    if (envStoreFile != null && envStorePassword != null && envKeyAlias != null && envKeyPassword != null) {
+    val signingInputs = listOf(envStoreFile, envStorePassword, envKeyAlias, envKeyPassword)
+    val signingConfigured = signingInputs.all { !it.isNullOrBlank() }
+    require(signingConfigured || signingInputs.all { it.isNullOrBlank() }) {
+        "Release signing is partially configured. Set all four NAMMA_HUB_* signing variables."
+    }
+    require(System.getenv("CI") != "true" || signingConfigured) {
+        "CI release builds must provide all four NAMMA_HUB_* signing variables."
+    }
+    if (signingConfigured) {
         signingConfigs {
             create("release") {
-                storeFile = file(envStoreFile)
-                storePassword = envStorePassword
-                keyAlias = envKeyAlias
-                keyPassword = envKeyPassword
+                storeFile = file(requireNotNull(envStoreFile))
+                storePassword = requireNotNull(envStorePassword)
+                keyAlias = requireNotNull(envKeyAlias)
+                keyPassword = requireNotNull(envKeyPassword)
             }
         }
     }
@@ -54,6 +70,12 @@ android {
         release {
             isMinifyEnabled = false
             isShrinkResources = false
+            manifestPlaceholders["admobAppId"] = "ca-app-pub-5188079514897026~6613720125"
+            buildConfigField("String", "AD_BANNER_ID", "\"ca-app-pub-5188079514897026/7526687400\"")
+            // No production full-screen placements have been approved.
+            buildConfigField("String", "AD_INTERSTITIAL_ID", "\"\"")
+            buildConfigField("String", "AD_REWARDED_ID", "\"\"")
+            buildConfigField("String", "AD_APP_OPEN_ID", "\"\"")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }
@@ -62,10 +84,6 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-    kotlinOptions {
-        jvmTarget = "17"
-        freeCompilerArgs += listOf("-opt-in=androidx.compose.material3.ExperimentalMaterial3Api")
     }
     buildFeatures {
         compose = true
@@ -86,8 +104,15 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        optIn.add("androidx.compose.material3.ExperimentalMaterial3Api")
+    }
+}
+
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+    val composeBom = platform("androidx.compose:compose-bom:2025.04.01")
     implementation(composeBom)
     androidTestImplementation(composeBom)
 
@@ -107,7 +132,9 @@ dependencies {
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 
-    val room = "2.6.1"
+    // Room 2.6.1's KSP processor fails on suspend DAO methods returning Unit with KSP2
+    // (Kotlin 2.3.x), reporting "unexpected jvm signature V". Room 2.8.4 fixes this.
+    val room = "2.8.4"
     implementation("androidx.room:room-runtime:$room")
     implementation("androidx.room:room-ktx:$room")
     ksp("androidx.room:room-compiler:$room")
@@ -125,8 +152,10 @@ dependencies {
     implementation("androidx.camera:camera-view:$cameraX")
     implementation("com.google.guava:guava:33.3.1-android")
 
-    // Google Mobile Ads (official SDK), test ids only
-    implementation("com.google.android.gms:play-services-ads:23.6.0")
+    // Google Mobile Ads SDK and UMP consent platform. Play policy declarations remain manual.
+    // Docs: https://developers.google.com/admob/android/quick-start
+    implementation("com.google.android.gms:play-services-ads:25.5.0")
+    implementation("com.google.android.ump:user-messaging-platform:4.0.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 

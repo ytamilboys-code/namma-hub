@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.nammahub.app.BuildConfig
 import com.nammahub.app.NammaHubApp
+import com.nammahub.app.privacy.ConsentManager
 import com.nammahub.app.core.BrandCyan
 import com.nammahub.app.core.BrandGradient
 import com.nammahub.app.core.DateCalc
@@ -78,6 +79,7 @@ import com.nammahub.app.ui.EmptyState
 import com.nammahub.app.ui.GradientTopBar
 import com.nammahub.app.ui.HubCard
 import com.nammahub.app.ui.InfoBanner
+import com.nammahub.app.ui.ads.findActivity
 import com.nammahub.app.ui.Screen
 import com.nammahub.app.ui.SectionTitle
 import com.nammahub.app.ui.rememberToast
@@ -366,7 +368,8 @@ fun SettingsScreen(
     navigator: AppNavigator,
     onLanguageChange: (String) -> Unit,
     onThemeChange: (String) -> Unit,
-    onWipeEverything: () -> Unit
+    onWipeEverything: () -> Unit,
+    onShowPrivacyOptions: (android.app.Activity) -> Unit
 ) {
     val language = LocalLanguage.current
     val context = LocalContext.current
@@ -420,21 +423,38 @@ fun SettingsScreen(
                         Column(Modifier.weight(1f)) {
                             Text(language.pick("Ad consent", "விளம்பர ஒப்புதல்"), style = MaterialTheme.typography.titleSmall)
                             Text(
-                                language.pick("This build uses Google test ads only.", "இந்த பதிப்பில் Google சோதனை விளம்பரங்கள் மட்டும்."),
+                                language.pick("Debug test ads require opt-in. Release ads stay off until UMP, India disclosures, privacy URL and AdMob setup are confirmed.", "Debug சோதனை விளம்பரங்களுக்கு அனுமதி தேவை. UMP, இந்திய வெளிப்பாடுகள், தனியுரிமை URL மற்றும் AdMob அமைப்பு உறுதிப்படும் வரை Release விளம்பரங்கள் நிறுத்தப்பட்டுள்ளன."),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Text(if (settings.adsConsent == "declined") language.pick("Declined", "மறுக்கப்பட்டது") else language.pick("Allowed", "அனுமதி"), style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            when (settings.adsConsent) {
+                                "allowed" -> language.pick("Allowed", "அனுமதி")
+                                "declined" -> language.pick("Declined", "மறுக்கப்பட்டது")
+                                else -> language.pick("Not set", "அமைக்கப்படவில்லை")
+                            },
+                            style = MaterialTheme.typography.labelLarge
+                        )
                     }
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ChoiceChip(language.pick("Allow test ads", "சோதனை விளம்பரம் அனுமதி"), settings.adsConsent != "declined") {
+                        ChoiceChip(language.pick("Allow test ads", "சோதனை விளம்பரம் அனுமதி"), settings.adsConsent == "allowed") {
                             scope.launch { graph.settings.setAdsConsent("allowed") }
                         }
                         ChoiceChip(language.pick("No ads", "விளம்பரம் வேண்டாம்"), settings.adsConsent == "declined") {
                             scope.launch { graph.settings.setAdsConsent("declined") }
                         }
+                    }
+                }
+            }
+            if (ConsentManager.privacyOptionsRequired) {
+                Spacer(Modifier.height(10.dp))
+                HubCard {
+                    TextButton(onClick = {
+                        context.findActivity()?.let(onShowPrivacyOptions)
+                    }) {
+                        Text(language.pick("Privacy options", "தனியுரிமை விருப்பங்கள்"))
                     }
                 }
             }
@@ -657,8 +677,8 @@ fun LegalScreen(navigator: AppNavigator, kind: String) {
             LegalSection(
                 "Ads",
                 "விளம்பரங்கள்",
-                "This build uses Google AdMob with Google's official test ad units. Production ad units must be configured by the owner before release, together with consent and a published privacy policy URL.",
-                "இந்த பதிப்பில் Google AdMob மற்றும் Google அதிகாரப்பூர்வ சோதனை விளம்பர ID மட்டும். வெளியீட்டிற்கு முன் உரிமையாளர் உற்பத்தி ID, ஒப்புதல், வெளியிடப்பட்ட தனியுரிமைக் கொள்கை URL ஆகியவற்றை அமைக்க வேண்டும்."
+                "Development uses Google's official test ads. Release ad requests are disabled until the owner configures Google UMP consent, privacy disclosures and a published privacy policy.",
+                "மேம்பாட்டு பதிப்பு Google சோதனை விளம்பரங்களைப் பயன்படுத்துகிறது. Google UMP ஒப்புதல், தனியுரிமை வெளிப்பாடுகள் மற்றும் வெளியிடப்பட்ட தனியுரிமைக் கொள்கையை உரிமையாளர் அமைக்கும் வரை வெளியீட்டு விளம்பரக் கோரிக்கைகள் நிறுத்தப்பட்டுள்ளன."
             ),
             LegalSection(
                 "Your control",

@@ -34,3 +34,11 @@ Thumbs.db
 .env
 .env.*
 secrets.properties
+
+# Python CI helpers
+__pycache__/
+*.py[cod]
+
+# Generated Fastlane copies; CI regenerates these from play/assets/.
+fastlane/metadata/android/*/images/icon.png
+fastlane/metadata/android/*/images/featureGraphic.png

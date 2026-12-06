@@ -21,11 +21,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 import com.nammahub.app.NammaHubApp
+import com.nammahub.app.privacy.ConsentManager
 import com.nammahub.app.data.db.LocalUser
 import com.nammahub.app.data.prefs.AppSettings
 import com.nammahub.app.ui.ads.AppOpenAdController
 import com.nammahub.app.ui.ads.BannerAd
 import com.nammahub.app.ui.ads.InterstitialController
+import com.nammahub.app.ui.ads.adRequestsEnabled
 import com.nammahub.app.ui.ads.findActivity
 import com.nammahub.app.ui.screens.AboutScreen
 import com.nammahub.app.ui.screens.BusinessDetailScreen
@@ -90,19 +92,23 @@ fun MainShell(
 
     BackHandler(enabled = navigator.canGoBack) { navigator.back() }
 
-    LaunchedEffect(Unit) {
-        interstitial.preload(context)
-        AppOpenAdController.preload(context)
+    val umpCanRequestAds = ConsentManager.canRequestAds
+    LaunchedEffect(settings.adsConsent, umpCanRequestAds) {
+        val adsAllowed = adRequestsEnabled(settings.adsConsent == "allowed")
+        if (adsAllowed) {
+            interstitial.preload(context, settings.adsConsent == "allowed")
+            AppOpenAdController.preload(context, settings.adsConsent == "allowed")
+        }
         delay(500)
         val now = System.currentTimeMillis()
         val eligible = !appOpenAttempted &&
-            settings.adsConsent != "declined" &&
+            adRequestsEnabled(settings.adsConsent == "allowed") &&
             now - settings.openAdLastShown > 4L * 60 * 60 * 1000
         if (eligible) {
             appOpenAttempted = true
             val activity = context.findActivity()
             if (activity != null) {
-                AppOpenAdController.showIfReady(activity)
+                AppOpenAdController.showIfReady(activity, settings.adsConsent == "allowed")
                 graph.settings.setOpenAdLast(now)
             }
         }
@@ -115,9 +121,9 @@ fun MainShell(
                 graph.activity.record(user.id, def.id, def.titleEn, def.titleTa)
             }
             val count = graph.settings.bumpToolOpenCount()
-            if (count % 4 == 0) {
+            if (count % 4 == 0 && adRequestsEnabled(settings.adsConsent == "allowed")) {
                 val activity = context.findActivity()
-                if (activity != null) interstitial.showIfReady(activity)
+                if (activity != null) interstitial.showIfReady(activity, settings.adsConsent == "allowed")
             }
         } else {
             when (screen) {
@@ -140,7 +146,7 @@ fun MainShell(
                 is Screen.Learn -> LearnHubScreen(user, navigator)
                 is Screen.Quiz -> QuizScreen(user, navigator, screen.category)
                 is Screen.Facts -> FactsScreen(navigator)
-                is Screen.Rewards -> RewardsScreen(user, navigator)
+                is Screen.Rewards -> RewardsScreen(user, navigator, settings.adsConsent)
                 is Screen.Entertainment -> EntertainmentScreen(user, navigator)
                 is Screen.Gallery -> GalleryScreen(user, navigator)
                 is Screen.Services -> ServicesScreen(user, navigator)
@@ -174,7 +180,8 @@ fun MainShell(
                     navigator = navigator,
                     onLanguageChange = onLanguageChange,
                     onThemeChange = onThemeChange,
-                    onWipeEverything = onWipeEverything
+                    onWipeEverything = onWipeEverything,
+                    onShowPrivacyOptions = { activity -> ConsentManager.showPrivacyOptions(activity) }
                 )
                 is Screen.Notifications -> NotificationsScreen(navigator)
                 is Screen.About -> AboutScreen(navigator)
@@ -183,7 +190,7 @@ fun MainShell(
             }
         }
         if (isTabRoot) {
-            BannerAd()
+            BannerAd(enabled = settings.adsConsent == "allowed" && umpCanRequestAds)
             NavigationBar(
                 containerColor = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.navigationBarsPadding()
@@ -215,6 +222,8 @@ fun MainShell(
 
     // Keep the next interstitial warming while the user works.
     LaunchedEffect(screen) {
-        if (screen is Screen.Tool) scope.launch { interstitial.preload(context) }
+        if (screen is Screen.Tool && adRequestsEnabled(settings.adsConsent == "allowed")) {
+            scope.launch { interstitial.preload(context, settings.adsConsent == "allowed") }
+        }
     }
 }

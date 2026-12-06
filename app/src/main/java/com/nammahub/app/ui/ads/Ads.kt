@@ -37,7 +37,13 @@ import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
 import com.google.android.gms.ads.rewarded.RewardedAd
 import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
 import com.nammahub.app.BuildConfig
+import com.nammahub.app.privacy.ConsentManager
 import com.nammahub.app.ui.tr
+
+/** Release requests stay disabled until a real UMP flow and privacy disclosures are configured. */
+fun adRequestsEnabled(consentAllowed: Boolean): Boolean =
+    consentAllowed && ConsentManager.canRequestAds &&
+        (BuildConfig.DEBUG || ConsentManager.releaseAdsSetupReady())
 
 fun Context.findActivity(): Activity? {
     var context = this
@@ -49,11 +55,18 @@ fun Context.findActivity(): Activity? {
 }
 
 /**
- * Banner with Google's official TEST unit id. Production ids are intentionally empty in
- * BuildConfig until the owner configures AdMob, consent and privacy disclosures.
+ * Single unobtrusive adaptive banner slot for the bottom of tab-root screens.
+ *
+ * Uses Google's OFFICIAL AdMob TEST app id (`ca-app-pub-3940256099942544~3347511713`) via the
+ * `ADMOB_APP_ID` manifest placeholder and Google's OFFICIAL TEST banner ad unit
+ * (`ca-app-pub-3940256099942544/9214589741`) via `BuildConfig.AD_BANNER_ID`.
+ *
+ * Debug uses only Google's TEST ids. Release uses the approved app/banner IDs, but all release
+ * ad requests remain blocked until the owner confirms required disclosures and release setup.
+ * Debug banner requests require the explicit “Allow test ads” setting.
  */
 @Composable
-fun BannerAd(modifier: Modifier = Modifier) {
+fun BannerAd(modifier: Modifier = Modifier, enabled: Boolean = true) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     var reloadKey by remember { mutableIntStateOf(0) }
@@ -72,11 +85,14 @@ fun BannerAd(modifier: Modifier = Modifier) {
                     failed = true
                 }
             }
-            loadAd(AdRequest.Builder().build())
         }
     }
     DisposableEffect(adView) {
         onDispose { adView.destroy() }
+    }
+    LaunchedEffect(enabled, reloadKey) {
+        if (!enabled || !adRequestsEnabled(true) || BuildConfig.AD_BANNER_ID.isBlank()) return@LaunchedEffect
+        adView.loadAd(AdRequest.Builder().build())
     }
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         AndroidView(
@@ -107,7 +123,8 @@ class RewardedAdHolder {
         private set
     var error by mutableStateOf<String?>(null)
 
-    fun load(context: Context) {
+    fun load(context: Context, consentAllowed: Boolean) {
+        if (!adRequestsEnabled(consentAllowed) || BuildConfig.AD_REWARDED_ID.isBlank()) return
         if (ad != null || loading) return
         loading = true
         error = null
@@ -131,10 +148,12 @@ class RewardedAdHolder {
 
     fun show(
         activity: Activity,
+        consentAllowed: Boolean,
         onReward: () -> Unit,
         onDismiss: () -> Unit,
         onFailure: (String) -> Unit
     ) {
+        if (!adRequestsEnabled(consentAllowed)) return
         val current = ad
         if (current == null) {
             onFailure("not_loaded")
@@ -163,7 +182,8 @@ class InterstitialController {
     private var loading = false
     private var shownAt = 0L
 
-    fun preload(context: Context) {
+    fun preload(context: Context, consentAllowed: Boolean) {
+        if (!adRequestsEnabled(consentAllowed) || BuildConfig.AD_INTERSTITIAL_ID.isBlank()) return
         if (ad != null || loading) return
         loading = true
         InterstitialAd.load(
@@ -185,7 +205,8 @@ class InterstitialController {
     }
 
     /** Returns true when an ad was actually shown. */
-    fun showIfReady(activity: Activity, cooldownMillis: Long = 3 * 60_000L, onDismiss: () -> Unit = {}): Boolean {
+    fun showIfReady(activity: Activity, consentAllowed: Boolean, cooldownMillis: Long = 3 * 60_000L, onDismiss: () -> Unit = {}): Boolean {
+        if (!adRequestsEnabled(consentAllowed)) return false
         val current = ad ?: return false
         val now = System.currentTimeMillis()
         if (now - shownAt < cooldownMillis) return false
@@ -193,12 +214,12 @@ class InterstitialController {
         shownAt = now
         current.fullScreenContentCallback = object : FullScreenContentCallback() {
             override fun onAdDismissedFullScreenContent() {
-                preload(activity)
+                preload(activity, consentAllowed)
                 onDismiss()
             }
 
             override fun onAdFailedToShowFullScreenContent(adError: AdError) {
-                preload(activity)
+                preload(activity, consentAllowed)
                 onDismiss()
             }
         }
@@ -212,7 +233,8 @@ object AppOpenAdController {
     private var ad: AppOpenAd? = null
     private var loading = false
 
-    fun preload(context: Context) {
+    fun preload(context: Context, consentAllowed: Boolean) {
+        if (!adRequestsEnabled(consentAllowed) || BuildConfig.AD_APP_OPEN_ID.isBlank()) return
         if (ad != null || loading) return
         loading = true
         AppOpenAd.load(
@@ -232,7 +254,8 @@ object AppOpenAdController {
         )
     }
 
-    fun showIfReady(activity: Activity, onDismiss: () -> Unit = {}) {
+    fun showIfReady(activity: Activity, consentAllowed: Boolean, onDismiss: () -> Unit = {}) {
+        if (!adRequestsEnabled(consentAllowed)) return
         val current = ad ?: return
         ad = null
         current.fullScreenContentCallback = object : FullScreenContentCallback() {
